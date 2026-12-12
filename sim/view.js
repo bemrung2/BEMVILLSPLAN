@@ -42,21 +42,26 @@ export function stepper(stage, round, setterName, done){
 }
 
 /* ---------- 힌트 판 ---------- */
-export function pct(s){ return s == null ? "—" : String(s); }
+/* 96.5처럼 소수 한 자리. 100은 100 그대로. */
+export function pct(s){
+  if (s == null) return "—";
+  var v = Math.round(Number(s) * 10) / 10;
+  return v >= 100 ? "100" : v.toFixed(1);
+}
 
 export function hintRow(h, n, opts){
   opts = opts || {};
   var t = heat(h.s);
-  var row = el('<li class="hrow h-' + t + (opts.top ? " top" : "") + (opts.fresh ? " fresh" : "") + '">' +
+  var row = el('<li class="hrow h-' + t + (h.reveal ? " shown" : "") + (opts.fresh ? " fresh" : "") + '">' +
     '<span class="hrow-n mono">' + n + '</span>' +
     '<span class="hrow-w"></span>' +
     '<span class="hrow-bar" aria-hidden="true"><i></i></span>' +
-    '<span class="hrow-s mono"><b>' + (opts.fresh ? "0" : pct(h.s)) + '</b>' + (h.s == null ? '' : '<small>%</small>') + '</span>' +
+    '<span class="hrow-s mono"><b>' + (opts.fresh ? "0.0" : pct(h.s)) + '</b>' + (h.s == null ? '' : '<small>%</small>') + '</span>' +
   '</li>');
   var w = row.querySelector(".hrow-w");
   w.textContent = h.w;
-  if (t === "hit") w.insertAdjacentHTML("beforeend", '<em class="hit-tag">95% 돌파</em>');
-  else if (opts.top) w.insertAdjacentHTML("beforeend", '<em class="top-tag">최고</em>');
+  if (h.reveal) w.insertAdjacentHTML("beforeend", '<em class="reveal-tag">' + icon("eye") + 'AI 공개</em>');
+  else if (t === "hit") w.insertAdjacentHTML("beforeend", '<em class="hit-tag">95% 돌파</em>');
   if (h.s == null) w.insertAdjacentHTML("beforeend", '<em class="none-tag">잴 수 없음</em>');
   var bar = row.querySelector(".hrow-bar i");
   if (opts.fresh){
@@ -75,32 +80,24 @@ function countUp(node, to){
   function step(t){
     var k = Math.min(1, (t - t0) / dur);
     var e = 1 - Math.pow(1 - k, 3);
-    node.textContent = String(Math.round(to * e));
+    node.textContent = k < 1 ? (to * e).toFixed(1) : pct(to);
     if (k < 1) requestAnimationFrame(step);
   }
   requestAnimationFrame(step);
 }
 
-/* hints: [{w, s, stage}] · 단계가 바뀌는 자리에 얇은 구분 줄. 단계가 95% 없이 끝났으면 그 단계의 최고를 짚는다. */
+/* hints: [{w, s, stage, reveal?}] · 단계가 바뀌는 자리에 얇은 구분 줄.
+   reveal은 95%를 넘지 못한 단계에서 AI가 대신 공개한 '가장 가까운 말'이다. */
 export function hintList(hints, opts){
   opts = opts || {};
   var list = el('<ol class="hlist"></ol>');
-  var closed = opts.closedStages || {};
-  var tops = {};
-  Object.keys(closed).forEach(function(st){
-    var mine = hints.filter(function(h){ return String(h.stage) === String(st); });
-    if (!mine.some(function(h){ return h.s >= RULES.cut; })){
-      var t = topOf(mine);
-      if (t) tops[st] = t;
-    }
-  });
   var last = 0;
   hints.forEach(function(h, i){
     if (h.stage !== last && hints.length){
       if (last || opts.showFirstStage) list.appendChild(el('<li class="hsep"><span>' + h.stage + '단계</span></li>'));
       last = h.stage;
     }
-    list.appendChild(hintRow(h, i + 1, { top: tops[h.stage] === h, fresh: opts.freshIndex === i }));
+    list.appendChild(hintRow(h, i + 1, { fresh: opts.freshIndex === i }));
   });
   return list;
 }
@@ -112,7 +109,7 @@ export function thinkingRow(label){
 /* 힌트 판 카드 — 머리에는 몇 개째인지와 지금까지의 최고 */
 export function boardCard(hints, opts){
   opts = opts || {};
-  var stageHints = hints.filter(function(h){ return h.stage === opts.stage; });
+  var stageHints = hints.filter(function(h){ return h.stage === opts.stage && !h.reveal; });
   var best = topOf(hints);
   var card = el('<section class="card board">' +
     '<div class="card-head"><h3>힌트</h3>' +
@@ -190,7 +187,7 @@ export function rulesList(){
   var steps = [
     ["mail", "봉투에서 단어 5개를 받아 하나를 숨깁니다.", "2라운드에서는 남은 4개 중에서 고릅니다."],
     ["spark", "출제자는 힌트를 한 단계에 10개까지 냅니다.", "한글 명사만 됩니다. 힌트마다 숨긴 단어와의 유사도가 AI로 공개됩니다."],
-    ["bolt", "95%를 넘는 힌트가 나오면 그 단계의 힌트는 끝납니다.", "넘지 못하면 그 단계에서 가장 높았던 힌트를 짚어 줍니다."],
+    ["bolt", "95%를 넘는 힌트가 나오면 그 단계의 힌트는 끝납니다.", "10개 안에 넘지 못하면 AI가 숨긴 단어와 가장 가까운 말을 대신 공개합니다. 출제자는 가장 헷갈리는 말로 95%를 넘겨야 합니다."],
     ["target", "출제자를 뺀 모두가 한 번씩 답합니다.", "피스 하나로 답을 하나 더 낼 수 있습니다."],
     ["trophy", "맞히면 1점, 아무도 못 맞히면 출제자가 단계만큼.", "1 · 2 · 3단계에 1 · 2 · 3점. 2라운드는 모든 점수가 두 배입니다."]
   ];
@@ -214,7 +211,7 @@ export function openRules(){
   var body = s.querySelector(".sheet-body");
   body.appendChild(rulesList());
   body.appendChild(pointsTable());
-  body.appendChild(el('<p class="rules-note">유사도는 두 단어의 뜻이 얼마나 겹치는지입니다. 함께 자주 쓰일 뿐인 말보다 뜻이 비슷한 말이 높게 나옵니다.</p>'));
+  body.appendChild(el('<p class="rules-note">유사도는 AI가 재는 두 단어의 가까움입니다. 뜻이 같은 말만 95%를 넘는 것이 아닙니다 — 같은 갈래의 이웃(고양이 · 강아지), 맞선 짝(전쟁 · 평화), 다른 뜻(사과 · 사죄)도 95%를 넘곤 합니다. 함께 쓰일 뿐인 말은 생각보다 낮습니다.</p>'));
   showOverlay(s);
 }
 

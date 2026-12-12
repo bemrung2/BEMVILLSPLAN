@@ -8,9 +8,9 @@
  * 진행은 이 기기에 남는다(bvp.solo.v1) — 새로고침해도 보던 자리로 돌아온다. */
 import { el, esc, icon, ripple, toast } from "../ui/dom.js";
 import { openAskDialog, flag } from "../ui/sheet.js";
-import { RULES, isAnswer, stagePlan, pickProblems, setterPoints, guessPoints, mult, usableHints, josa, norm } from "./engine.js";
+import { RULES, isAnswer, stagePlan, nearestFromList, pickProblems, setterPoints, guessPoints, mult, usableHints, josa, norm } from "./engine.js";
 import { Sim } from "./score.js";
-import { playTop, stepper, boardCard, revealCard, scorePair, gemPill } from "./view.js";
+import { playTop, stepper, boardCard, revealCard, scorePair, gemPill, pct } from "./view.js";
 
 var KEY = "bvp.solo.v1";
 var STATS = "bvp.solo.stats.v1";
@@ -70,7 +70,7 @@ function entry(g){
 var timer = null;
 var busy = false;
 var fresh = -1;
-export function stopSolo(){ clearTimeout(timer); timer = null; busy = false; }
+export function stopSolo(){ clearTimeout(timer); timer = null; busy = false; lull = ""; }
 
 var view = null;
 var game = null;
@@ -120,31 +120,70 @@ function schedule(ms){
   timer = setTimeout(revealNext, ms);
 }
 
+/* 한 단계의 힌트가 끝나는 두 길: 95%를 넘는 힌트(잠깐 빛나고 끝) · 끝내 못 넘김(AI가 가장 가까운 말을 공개) */
+var lull = "";
+function stageHints(g){ return g.hints.filter(function(x){ return x.stage === g.stage && !x.reveal; }); }
+function stageHit(g){ return stageHints(g).some(function(x){ return x.s >= RULES.cut; }); }
+function stageRevealed(g){ return g.hints.some(function(x){ return x.stage === g.stage && x.reveal; }); }
+
+function addReveal(g){
+  var n = nearestFromList(problem(g), g.hints);
+  if (!n) return false;
+  g.hints.push({ w: n.w, s: n.s, stage: g.stage, reveal: true });
+  return true;
+}
+
 function revealNext(){
   var g = game;
   if (!g || g.phase !== "hints") return;
   var h = g.plan[g.shown];
-  if (!h){ return endHints(); }
+  if (!h || stageHit(g)) return finishStage();
   g.hints.push({ w: h.w, s: h.s, stage: g.stage });
   g.shown++;
   fresh = g.hints.length - 1;
-  var done = h.s >= RULES.cut || g.shown >= g.plan.length || g.hints.filter(function(x){ return x.stage === g.stage; }).length >= RULES.maxHints;
   save(g);
-  if (done){ endHints(); return; }
+  if (h.s >= RULES.cut){
+    lull = "hit";
+    paint();
+    clearTimeout(timer);
+    timer = setTimeout(endHints, 1500);
+    return;
+  }
+  if (g.shown >= g.plan.length || stageHints(g).length >= RULES.maxHints){
+    lull = "reveal";
+    paint();
+    clearTimeout(timer);
+    timer = setTimeout(finishStage, 1400);
+    return;
+  }
   paint();
   schedule(1150 + Math.random() * 450);
+}
+
+function finishStage(){
+  var g = game;
+  clearTimeout(timer);
+  if (!stageHit(g) && !stageRevealed(g) && addReveal(g)){
+    fresh = g.hints.length - 1;
+    lull = "shown";
+    save(g);
+    paint();
+    timer = setTimeout(endHints, 1700);
+    return;
+  }
+  endHints();
 }
 
 function revealAll(){
   var g = game;
   clearTimeout(timer);
-  while (g.phase === "hints"){
+  while (g.phase === "hints" && !stageHit(g)){
     var h = g.plan[g.shown];
     if (!h) break;
     g.hints.push({ w: h.w, s: h.s, stage: g.stage });
     g.shown++;
-    if (h.s >= RULES.cut) break;
   }
+  if (!stageHit(g) && !stageRevealed(g)) addReveal(g);
   fresh = -1;
   endHints();
 }
@@ -152,6 +191,7 @@ function revealAll(){
 function endHints(){
   var g = game;
   clearTimeout(timer);
+  lull = "";
   g.phase = "guess";
   save(g);
   paint();
@@ -290,7 +330,8 @@ function paint(){
   if (g.phase !== "hints") closed[g.stage] = true;
   main.appendChild(boardCard(g.hints, {
     stage: g.stage, closedStages: closed, freshIndex: fresh,
-    thinking: g.phase === "hints" ? "AI가 힌트를 고르는 중" : "",
+    thinking: g.phase !== "hints" || lull === "hit" || lull === "shown" ? "" :
+      lull === "reveal" ? "95%를 넘지 못했습니다 · AI가 가장 가까운 말을 공개합니다" : "AI가 힌트를 고르는 중",
     empty: "아직 힌트가 없습니다."
   }));
   fresh = -1;
@@ -299,7 +340,7 @@ function paint(){
     var gw = el('<section class="mine"><p class="mine-k">내 답</p><div class="mine-row"></div></section>');
     g.guesses.forEach(function(x){
       var chip = el('<span class="mine-chip ' + (x.ok ? "ok" : "no") + '">' + icon(x.ok ? "check" : "x") + '<b></b>' +
-        (x.ok ? '' : '<small class="mono">' + (x.s == null ? "—" : x.s + "%") + '</small>') + '</span>');
+        (x.ok ? '' : '<small class="mono">' + (x.s == null ? "—" : pct(x.s) + "%") + '</small>') + '</span>');
       chip.querySelector("b").textContent = x.w;
       gw.querySelector(".mine-row").appendChild(chip);
     });
@@ -329,7 +370,7 @@ function dockFor(g, p, round){
   var stake = setterPoints(g.stage, round);
 
   if (g.phase === "hints"){
-    var n = g.hints.filter(function(h){ return h.stage === g.stage; }).length;
+    var n = stageHints(g).length;
     var d = dock('<div class="dock-status">' + dotsHtml() + '<span>' + g.stage + '단계 힌트 <b class="mono">' + n + '</b>개째</span>' +
       '<button class="quietbtn dock-skip" type="button">한꺼번에 보기' + icon("go") + '</button></div>');
     ripple(d.querySelector(".dock-skip"), revealAll);
@@ -355,7 +396,7 @@ function dockFor(g, p, round){
     var canPiece = g.pieces > 0 && !g.extra;
     var box = el('<div class="verdict bad">' +
       '<p class="verdict-t">' + icon("x") + '<span><b></b>' + josa(last.w, "은", "는") + ' 아닙니다' +
-        (last.s == null ? '' : ' · 유사도 <b class="mono">' + last.s + '%</b>') + '</span></p>' +
+        (last.s == null ? '' : ' · 유사도 <b class="mono">' + pct(last.s) + '%</b>') + '</span></p>' +
       '<div class="verdict-acts">' +
         (canPiece ? '<button class="btn btn-quiet v-piece" type="button">' + icon("gem") + '한 번 더 <small class="mono">' + g.pieces + '</small></button>' : '') +
         '<button class="btn btn-primary v-next" type="button">' + (g.stage < RULES.stages ? (g.stage + 1) + '단계로' : '정답 보기') +
@@ -392,7 +433,7 @@ function closeWords(p, shown){
   var near = usableHints(p).filter(function(h){ return !seen[norm(h.w)]; }).slice(0, 4);
   if (!near.length) return null;
   var line = el('<p class="reveal-near">못 본 가까운 말 <span></span></p>');
-  line.querySelector("span").innerHTML = near.map(function(h){ return esc(h.w) + ' <b class="mono">' + h.s + '</b>'; }).join(" · ");
+  line.querySelector("span").innerHTML = near.map(function(h){ return esc(h.w) + ' <b class="mono">' + pct(h.s) + '</b>'; }).join(" · ");
   return line;
 }
 

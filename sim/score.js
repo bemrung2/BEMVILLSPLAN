@@ -8,9 +8,9 @@
  *
  * 혼자 풀기의 기본 문제는 힌트가 단어장에서 오므로, 오답의 유사도만 여기서 묻는다. */
 import { bankEntry } from "./words.js";
-import { norm, isAnswer } from "./engine.js";
+import { norm, isAnswer, round1, nearestFromList } from "./engine.js";
 
-var KEY = "bvp.sim.v1";
+var KEY = "bvp.sim.v2";   /* v2: 소수 한 자리 · 새 잣대 (v1의 정수 점수는 버린다) */
 var mem = null;
 function cache(){
   if (mem) return mem;
@@ -97,7 +97,7 @@ export var Sim = {
         var d = await call({ op: "score", target: problem.w, words: ask });
         ask.forEach(function(w){
           var s = d.scores ? d.scores[w] : null;
-          if (typeof s === "number"){ out[w] = s; c[pairKey(problem.w, w)] = s; }
+          if (typeof s === "number"){ s = round1(s); out[w] = s; c[pairKey(problem.w, w)] = s; }
         });
         save();
         if (this.online !== true) this.set(true);
@@ -118,13 +118,34 @@ export var Sim = {
       var p = d.problem;
       if (!p || !p.w || !p.hints || p.hints.length < 12) return null;
       var c = cache();
-      p.hints.forEach(function(h){ c[pairKey(p.w, h.w)] = h.s; });
+      p.hints.forEach(function(h){ h.s = round1(h.s); c[pairKey(p.w, h.w)] = h.s; });
       save();
       p.src = "ai";
       return p;
     }catch(e){
       return null;
     }
+  },
+
+  /* 95%를 넘지 못한 단계에서 공개할 '숨긴 단어와 가장 가까운 말' → { w, s } | null
+     AI가 닿으면 AI가 고르고, 아니면 단어장(또는 AI가 낸 문제의 힌트 목록)에서 가장 높은 말. */
+  async nearest(problem, used){
+    var skip = (used || []).map(function(h){ return h.w; });
+    if (this.online !== false){
+      try{
+        var d = await call({ op: "nearest", target: problem.w, avoid: skip.slice(-40) });
+        var n = d.nearest;
+        if (n && n.w && typeof n.s === "number" && !isAnswer(problem, n.w) && norm(n.w).indexOf(norm(problem.w)) < 0 &&
+            skip.map(norm).indexOf(norm(n.w)) < 0){
+          n.s = round1(n.s);
+          cache()[pairKey(problem.w, n.w)] = n.s;
+          save();
+          return { w: n.w, s: n.s };
+        }
+      }catch(e){ /* 단어장으로 */ }
+    }
+    var list = problem.hints && problem.hints.length ? problem : bankEntry(problem.w);
+    return list ? nearestFromList(list, used) : null;
   },
 
   /* AI가 봉투에 넣을 단어를 고른다 — 안 되면 null */

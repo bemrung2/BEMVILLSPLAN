@@ -27,7 +27,8 @@ function fake(a, b){
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   let shared = 0;
   for (const ch of new Set(a)) if (b.indexOf(ch) >= 0) shared++;
-  return Math.min(92, 8 + (h % 40) + shared * 18);
+  /* 45–89.9, 같은 글자가 있으면 조금 더 — 소수 한 자리 */
+  return Math.min(94.9, Math.round((45 + (h % 300) / 10 + shared * 12) * 10) / 10);
 }
 
 exports.score = function(target, words){
@@ -45,6 +46,15 @@ exports.problem = function(avoid){
   const list = bank().filter((x) => avoid.indexOf(x.w) < 0);
   const e = (list.length ? list : bank())[Math.floor(Math.random() * (list.length || bank().length))];
   return { w: e.w, a: e.a, hints: e.hints.slice().sort((x, y) => y.s - x.s) };
+};
+
+exports.nearest = function(target, avoid){
+  const e = bank().find((x) => x.w === target);
+  if (e){
+    const h = e.hints.filter((x) => x.w.indexOf(target) < 0 && avoid.indexOf(x.w) < 0).sort((x, y) => y.s - x.s)[0];
+    if (h) return { w: h.w, s: h.s };
+  }
+  return { w: "비슷한말", s: 94.0 };
 };
 
 exports.words = function(n, avoid){

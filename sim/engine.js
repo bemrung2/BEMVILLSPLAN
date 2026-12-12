@@ -5,7 +5,8 @@
  *   · 각자 봉투에서 단어 5개를 받아 하나를 숨긴 단어로 고른다(2라운드는 남은 4개에서).
  *   · 출제자의 차례는 최대 3단계. 한 단계에 힌트(한글 명사)를 10개까지 낸다.
  *     힌트마다 숨긴 단어와의 유사도가 공개되고, 95% 이상이 나오면 그 단계의 힌트는 바로 끝난다.
- *     95%를 넘지 못한 채 끝나면 그 단계에서 가장 유사도가 높았던 힌트가 따로 공개된다.
+ *     95%를 넘지 못한 채 끝나면(힌트 10개 · 시간 끝) AI가 숨긴 단어와 가장 유사한 말을 대신 공개한다.
+ *     그 말은 거의 정답이나 다름없다 — 그래서 출제자는 어떻게든 95%를 넘기되, 가장 헷갈리는 말로 넘기려 한다.
  *   · 단계가 끝나면 출제자를 뺀 모두가 한 번씩 답한다(피스 하나로 한 번 더).
  *     맞힌 사람은 저마다 1점(2라운드 2점)을 얻고 출제자의 차례가 끝난다.
  *     아무도 못 맞히면 출제자가 단계만큼(1 · 2 · 3점, 2라운드는 2 · 4 · 6점) 얻고 다음 단계로.
@@ -57,10 +58,16 @@ export function hintProblem(problem, word, used){
 export function heat(s){
   if (s == null) return "none";
   if (s >= RULES.cut) return "hit";
-  if (s >= 80) return "hot";
-  if (s >= 60) return "warm";
-  if (s >= 40) return "mild";
+  if (s >= 90) return "hot";
+  if (s >= 80) return "warm";
+  if (s >= 65) return "mild";
   return "cold";
+}
+
+/* 유사도는 소수 한 자리 — 방송처럼 96.5%. 같은 짝은 언제나 같은 값이어야 하므로 여기서만 반올림한다. */
+export function round1(n){
+  var v = Math.round(Number(n) * 10) / 10;
+  return Math.max(0, Math.min(100, isFinite(v) ? v : 0));
 }
 
 export function topOf(hints){
@@ -80,13 +87,14 @@ function shuffle(list, rnd){
 export { shuffle };
 
 /* ---------- 혼자 풀기: AI 출제자가 단계마다 낼 힌트 ----------
-   사람 출제자처럼 처음에는 멀찍이 돌려 말하고, 단계가 오를수록 가까운 말을 낸다.
-   1단계는 느슨한 연상, 2단계는 한 장면의 말, 3단계는 가까운 말 — 그리고 95%를 넘는 말이 있으면
-   3단계의 맨 끝에 둔다(그 힌트에서 단계가 끝난다). 숨긴 단어가 그대로 들어간 말은 내지 않는다. */
-var BANDS = [
-  { lo: 15, hi: 60, n: 6 },
-  { lo: 55, hi: 85, n: 5 },
-  { lo: 80, hi: 101, n: 5 }
+   AI는 좋은 출제자처럼 둔다. 단계마다 몇 개를 돌려 말하며 떠보다가 95%를 넘는 말로 단계를 끝낸다 —
+   95%를 못 넘기면 가장 가까운 말이 공개되어 버리기 때문이다. 95%를 넘는 말은 헷갈리는 것부터 쓴다:
+   1단계는 이웃 · 맞선 짝 · 다른 뜻처럼 여러 답이 떠오르는 95%, 3단계로 갈수록 뜻이 같은 95%.
+   떠보는 힌트도 단계마다 가까워진다. 95%를 넘는 말이 바닥나면 규칙대로 가장 가까운 말이 공개된다. */
+var PROBE = [
+  { lo: 45, hi: 85, n: [3, 4] },   /* 1단계: 멀찍이 */
+  { lo: 75, hi: 92, n: [2, 3] },   /* 2단계: 한 장면 */
+  { lo: 86, hi: 95, n: [1, 2] }    /* 3단계: 바로 옆 */
 ];
 
 export function usableHints(problem){
@@ -97,29 +105,40 @@ export function usableHints(problem){
   });
 }
 
+/* 아직 안 쓴 95% 이상 — 헷갈리는 것(낮은 것)부터 */
+function hitsLeft(pool){
+  return pool.filter(function(h){ return h.s >= RULES.cut; }).sort(function(a, b){ return a.s - b.s; });
+}
+
+/* 한 단계의 계획: [떠보는 힌트들…, 95%를 넘는 힌트] · 넘는 말이 없으면 떠보는 힌트만(뒤에 공개가 붙는다) */
 export function stagePlan(problem, stage, used){
   var taken = {};
   (used || []).forEach(function(h){ taken[norm(h.w)] = true; });
   var pool = usableHints(problem).filter(function(h){ return !taken[norm(h.w)]; });
-  var band = BANDS[Math.min(stage, 3) - 1];
-  var inBand = pool.filter(function(h){ return h.s >= band.lo && h.s < band.hi; });
-
-  if (stage < 3){
-    /* 95%를 넘는 말은 앞 단계에 섞지 않는다 */
-    inBand = inBand.filter(function(h){ return h.s < RULES.cut; });
-    var pick = shuffle(inBand).slice(0, band.n);
-    /* 띠 안에 모자라면 바로 아래 띠에서 채운다 */
-    if (pick.length < band.n){
-      var more = shuffle(pool.filter(function(h){ return h.s < band.lo && pick.indexOf(h) < 0; }));
-      pick = pick.concat(more.slice(0, band.n - pick.length));
-    }
-    return shuffle(pick);
+  var hits = hitsLeft(pool);
+  /* 1단계는 가장 헷갈리는 것, 3단계는 남은 것 중 가장 뻔한 것, 그 사이는 고르게 */
+  var at = Math.round((hits.length - 1) * (Math.min(stage, RULES.stages) - 1) / (RULES.stages - 1));
+  var hit = hits.length ? hits[at] : null;
+  var band = PROBE[Math.min(stage, 3) - 1];
+  var n = band.n[0] + Math.floor(Math.random() * (band.n[1] - band.n[0] + 1));
+  var soft = pool.filter(function(h){ return h.s < RULES.cut; });
+  var inBand = shuffle(soft.filter(function(h){ return h.s >= band.lo && h.s < band.hi; }));
+  var probe = inBand.slice(0, hit ? n : Math.max(n, 5));
+  if (probe.length < n){
+    var more = shuffle(soft.filter(function(h){ return probe.indexOf(h) < 0 && h.s < band.lo; }));
+    probe = probe.concat(more.slice(0, n - probe.length));
   }
+  /* 떠볼수록 조금씩 다가가는 모양으로 */
+  probe.sort(function(a, b){ return a.s - b.s; });
+  return hit ? probe.concat([hit]) : probe;
+}
 
-  var hit = inBand.filter(function(h){ return h.s >= RULES.cut; }).sort(function(a, b){ return a.s - b.s; })[0] || null;
-  var near = shuffle(inBand.filter(function(h){ return h.s < RULES.cut; })).slice(0, hit ? band.n - 1 : band.n);
-  near.sort(function(a, b){ return a.s - b.s; });
-  return hit ? near.concat([hit]) : near;
+/* 95%를 못 넘긴 단계에서 AI가 공개하는 '가장 가까운 말' — 단어장에서. 이미 나온 말 · 숨긴 단어가 들어간 말은 빼고. */
+export function nearestFromList(problem, used){
+  var taken = {};
+  (used || []).forEach(function(h){ taken[norm(h.w)] = true; });
+  var pool = usableHints(problem).filter(function(h){ return !taken[norm(h.w)]; });
+  return topOf(pool);
 }
 
 /* ---------- 기본 단어장에서 문제 고르기 ---------- */

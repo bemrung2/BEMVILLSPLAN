@@ -320,7 +320,10 @@ body[data-screen="solo"] #view, body[data-screen="party"] #view{
 }
 .hrow-w .none-tag{ background: var(--surface-3); color: var(--ink-faint); }
 .hrow.h-hit{ background: color-mix(in srgb, var(--h-hit) 9%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--h); }
-.hrow.top{ box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--h) 55%, transparent); }
+/* 95%를 못 넘긴 단계에서 AI가 대신 공개한 가장 가까운 말 — 출제자의 힌트가 아니라는 것이 한눈에 */
+.hrow.shown{ background: transparent; border: 1.5px dashed var(--h); }
+.hrow-w .reveal-tag{ display: inline-flex; align-items: center; gap: 3px; background: var(--ink); color: var(--paper); }
+.hrow-w .reveal-tag .icon{ width: 11px; height: 11px; }
 .hrow.fresh{ animation: row-in 420ms var(--ease) both; }
 .hrow.h-hit.fresh{ animation: row-in 420ms var(--ease) both, hit-glow 1.3s ease-out 380ms 1; }
 .hrow.thinking{
@@ -610,6 +613,8 @@ body[data-screen="solo"] #view, body[data-screen="party"] #view{
 .callout small{ display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-soft); word-break: keep-all; }
 .callout.hit{ background: color-mix(in srgb, var(--h-hit) 9%, var(--surface)); border-color: color-mix(in srgb, var(--h-hit) 35%, var(--line)); }
 .callout.hit .callout-ic{ background: color-mix(in srgb, var(--h-hit) 17%, transparent); color: var(--h-hit); }
+.callout.shown{ border-style: dashed; border-color: var(--line-strong); }
+.callout.shown .callout-ic{ background: var(--ink); color: var(--paper); }
 
 .who-bar{ display: flex; align-items: center; gap: 10px; margin: 2px 18px 10px; }
 .who-bar > b{ flex: 1; min-width: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.025em; }

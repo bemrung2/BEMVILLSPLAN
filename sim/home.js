@@ -40,7 +40,7 @@ export function renderHome(view){
     '<span class="gc-foot"><span class="gc-tags"><span>혼자 · AI 출제</span><span>2–8명</span></span><span class="gc-go">' + icon("go") + '</span></span>' +
   '</button>');
   var mini = card.querySelector(".hlist");
-  [{ w: "여름", s: 45 }, { w: "갯벌", s: 72 }, { w: "파도", s: 84 }, { w: "해양", s: 96 }].forEach(function(h, i){
+  [{ w: "하늘", s: 61.9 }, { w: "갯벌", s: 85.4 }, { w: "바닷가", s: 93.0 }, { w: "호수", s: 95.2 }].forEach(function(h, i){
     mini.appendChild(hintRow(h, i + 1, {}));
   });
   var going = soloProgress(loadSolo()) || partyProgress(loadParty());

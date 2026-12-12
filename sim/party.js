@@ -14,7 +14,7 @@ import { openAskDialog, sheetShell, showOverlay, closeTop, flag, pickRow } from 
 import { RULES, hintProblem, isAnswer, setterPoints, guessPoints, shuffle, dealEnvelopes, josa, norm, topOf } from "./engine.js";
 import { bank, bankEntry } from "./words.js";
 import { Sim } from "./score.js";
-import { playTop, stepper, boardCard, revealCard, handoff, peekBar, avatar, tone, gemPill, openRules } from "./view.js";
+import { playTop, stepper, boardCard, revealCard, handoff, peekBar, avatar, tone, gemPill, openRules, pct } from "./view.js";
 
 var KEY = "bvp.party.v1";
 var nav = null;
@@ -317,7 +317,8 @@ function paintSetterCover(){
   });
 }
 
-function stageHints(){ return game.hints.filter(function(h){ return h.stage === game.stage; }); }
+function stageHints(){ return game.hints.filter(function(h){ return h.stage === game.stage && !h.reveal; }); }
+function stageHit(){ return stageHints().some(function(h){ return h.s >= RULES.cut; }); }
 function closedStages(upto){ var c = {}; for (var s = 1; s <= upto; s++) c[s] = true; return c; }
 
 function timerPill(){
@@ -328,10 +329,10 @@ function timerPill(){
     var m = Math.floor(left / 60000), s = Math.floor(left / 1000) % 60;
     pill.querySelector("b").textContent = m + ":" + (s < 10 ? "0" : "") + s;
     pill.classList.toggle("low", left < 60000);
-    if (left <= 0 && game.phase === "hint"){
+    if (left <= 0 && game.phase === "hint" && !busy){
       clearInterval(tick); tick = null;
-      if (stageHints().length) { toast("시간이 다 됐습니다."); endHints(); }
-      else { game.deadline = null; toast("시간이 다 됐습니다. 힌트를 하나는 내 주세요."); paint(); }
+      toast("시간이 다 됐습니다.");
+      revealThenEnd();
     }
   }
   upd();
@@ -348,7 +349,7 @@ function paintHint(){
   main.appendChild(peekBar(prob.w, "숨긴 단어"));
   main.appendChild(boardCard(game.hints, {
     stage: game.stage, closedStages: closedStages(game.stage - 1), freshIndex: fresh,
-    empty: "첫 힌트를 내 주세요.", thinking: busy ? "AI가 유사도를 재는 중" : ""
+    empty: "첫 힌트를 내 주세요.", thinking: busy === "reveal" ? "95%를 넘지 못했습니다 · AI가 가장 가까운 말을 찾는 중" : busy === true ? "AI가 유사도를 재는 중" : ""
   }));
   fresh = -1;
   view.appendChild(main);
@@ -357,13 +358,13 @@ function paintHint(){
   var form = el('<form class="ask" autocomplete="off">' +
     '<div class="ask-row"><input id="hint-in" class="ask-in" type="text" enterkeyhint="send" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="힌트 단어 (한글 명사)" aria-label="힌트">' +
     '<button class="ask-go" type="submit" aria-label="힌트 내기">' + icon("send") + '</button></div>' +
-    '<div class="ask-meta"><span><b class="mono">' + n + '</b> / ' + RULES.maxHints + ' · 95% 넘으면 끝</span>' +
+    '<div class="ask-meta"><span><b class="mono">' + n + '</b> / ' + RULES.maxHints + ' · 95%를 넘겨야 끝납니다</span>' +
     '<button class="quietbtn ask-end" type="button"' + (n ? '' : ' disabled') + '>힌트 마치기' + icon("go") + '</button></div>' +
   '</form>');
   form.addEventListener("submit", function(e){ e.preventDefault(); addHint(form.querySelector("input")); });
   ripple(form.querySelector(".ask-end"), function(){
     if (!stageHints().length) return;
-    openAskDialog({ title: "힌트를 마치시겠습니까?", body: n + "개를 냈습니다. 이제 다른 사람들이 답합니다.", okLabel: "마치기" }, endHints);
+    openAskDialog({ title: "힌트를 마치시겠습니까?", body: "아직 95%를 넘지 못했습니다. 마치면 AI가 숨긴 단어와 가장 가까운 말을 대신 공개합니다.", okLabel: "마치기", danger: true }, revealThenEnd);
   });
   var d = el('<div class="dock"><div class="dock-in"></div></div>');
   d.firstChild.appendChild(form);
@@ -393,9 +394,15 @@ async function addHint(input){
   game.hints.push({ w: word, s: s, stage: game.stage });
   fresh = game.hints.length - 1;
   save();
-  if (s >= RULES.cut || stageHints().length >= RULES.maxHints){
+  if (s >= RULES.cut){
+    busy = "hold";
     paint();
-    setTimeout(endHints, s >= RULES.cut ? 1300 : 700);
+    setTimeout(function(){ busy = false; endHints(); }, 1500);
+    return;
+  }
+  if (stageHints().length >= RULES.maxHints){
+    paint();
+    setTimeout(revealThenEnd, 900);
     return;
   }
   paint();
@@ -411,6 +418,29 @@ function scrollToFresh(){
   if (r.bottom > innerHeight - dockH - 8) window.scrollBy({ top: r.bottom - (innerHeight - dockH - 24), behavior: "smooth" });
 }
 
+/* 95%를 넘지 못한 채 끝나는 단계 — 규칙대로 AI가 숨긴 단어와 가장 가까운 말을 공개한다 */
+async function revealThenEnd(){
+  if (game.phase !== "hint" || stageHit()) return endHints();
+  if (game.hints.some(function(h){ return h.stage === game.stage && h.reveal; })) return endHints();
+  var g = game;
+  busy = "reveal";
+  paint();
+  var n = await Sim.nearest(curProblem(), game.hints);
+  busy = false;
+  if (game !== g || game.phase !== "hint") return;
+  if (n){
+    game.hints.push({ w: n.w, s: n.s, stage: game.stage, reveal: true });
+    fresh = game.hints.length - 1;
+    save();
+    paint();
+    await new Promise(function(r){ setTimeout(r, 1700); });
+    if (game !== g || game.phase !== "hint") return;
+  } else {
+    toast("AI에 닿지 않아 가장 가까운 말을 공개하지 못했습니다.", true);
+  }
+  endHints();
+}
+
 function endHints(){
   if (game.phase !== "hint") return;
   game.deadline = null;
@@ -420,17 +450,17 @@ function endHints(){
 function paintHintEnd(){
   var p = setter();
   var mine = stageHints();
-  var hit = mine.some(function(h){ return h.s >= RULES.cut; });
-  var best = topOf(mine);
+  var hit = mine.filter(function(h){ return h.s >= RULES.cut; })[0];
+  var shown = game.hints.filter(function(h){ return h.stage === game.stage && h.reveal; })[0];
   view.appendChild(top(game.round + "라운드 · " + p.name, game.stage + "단계 힌트 끝"));
   var main = el('<main class="play"></main>');
   main.appendChild(stepper(game.stage, game.round, p.name));
-  var call = el('<section class="callout ' + (hit ? "hit" : "") + '">' +
-    '<span class="callout-ic">' + icon(hit ? "bolt" : "target") + '</span>' +
+  var call = el('<section class="callout ' + (hit ? "hit" : shown ? "shown" : "") + '">' +
+    '<span class="callout-ic">' + icon(hit ? "bolt" : shown ? "eye" : "target") + '</span>' +
     '<div><b></b><small></small></div></section>');
-  call.querySelector("b").textContent = hit ? "95%를 넘는 힌트가 나왔습니다" : game.stage + "단계 힌트가 끝났습니다";
-  call.querySelector("small").textContent = hit ? "‘" + mine[mine.length - 1].w + "’ " + mine[mine.length - 1].s + "%" :
-    (best ? "가장 가까웠던 힌트는 ‘" + best.w + "’ " + best.s + "%입니다." : "");
+  call.querySelector("b").textContent = hit ? "95%를 넘겼습니다" : shown ? "95%를 넘지 못했습니다" : game.stage + "단계 힌트가 끝났습니다";
+  call.querySelector("small").textContent = hit ? "‘" + hit.w + "’ " + pct(hit.s) + "% — 힌트는 여기까지입니다." :
+    shown ? "AI가 숨긴 단어와 가장 가까운 말 ‘" + shown.w + "’(" + pct(shown.s) + "%)" + josa(shown.w, "을", "를") + " 공개했습니다." : "";
   main.appendChild(call);
   main.appendChild(boardCard(game.hints, { stage: game.stage, closedStages: closedStages(game.stage) }));
   view.appendChild(main);
@@ -600,7 +630,7 @@ function paintResult(){
       var ok = isAnswer(prob, a);
       var sc = res.scores[a];
       var chip = el('<span class="ans ' + (ok ? "ok" : "no") + '">' + icon(ok ? "check" : "x") + '<i></i>' +
-        (!ok && res.open && sc != null ? '<small class="mono">' + sc + '%</small>' : '') +
+        (!ok && res.open && sc != null ? '<small class="mono">' + pct(sc) + '%</small>' : '') +
         (k === 1 ? '<em>' + icon("gem") + '</em>' : '') + '</span>');
       chip.querySelector("i").textContent = a;
       al.appendChild(chip);
