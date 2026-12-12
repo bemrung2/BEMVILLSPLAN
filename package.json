@@ -1,0 +1,14 @@
+{
+  "name": "bemvillsplan",
+  "private": true,
+  "description": "BEMVILLSPLAN — 두뇌 서바이벌 게임 문제를 내 주는 웹. 첫 게임은 AI 유사도.",
+  "scripts": {
+    "dev": "node dev.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  }
+}

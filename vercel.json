@@ -1,0 +1,21 @@
+{
+  "functions": {
+    "api/sim.js": {
+      "maxDuration": 60
+    }
+  },
+  "headers": [
+    {
+      "source": "/(.*\\.html)?",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "regions": [
+    "icn1"
+  ]
+}

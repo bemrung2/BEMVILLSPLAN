@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D1016" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BEMVILLSPLAN">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>BEMVILLSPLAN</title>
+<meta name="description" content="BEMVILLSPLAN — 데블스 플랜 같은 두뇌 게임의 문제를 냅니다. AI 유사도(히든 워드).">
+<!-- 홈 화면에 둘 때의 아이콘: 첫 화면의 이름표와 같은 글자 (icons/) -->
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<!-- 웹폰트는 첫 화면을 붙잡지 않는다: 시스템 글꼴로 먼저 그리고, 도착하면 바꾼다. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" media="print" onload="this.media='all'"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap">
+<noscript><link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap"></noscript>
+<link rel="stylesheet" href="style/core.css">
+<link rel="stylesheet" href="style/sim.css">
+</head>
+<body>
+<div class="app">
+  <!-- 기다리는 화면은 스크립트가 그리지 않고 여기 적혀 있다: 첫 그림과 함께 보인다.
+       첫 화면이 그려지면 바뀐다. -->
+  <div id="view">
+    <div class="pad home">
+      <div class="page-head"><div class="page-title"><h1 class="brand"><span class="brand-a">BEM</span><span class="brand-b">VILLSPLAN</span></h1></div></div>
+      <div class="game-card ghost">
+        <span class="bar bar-s"></span><span class="bar bar-m"></span><span class="bar bar-l"></span>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="overlay"></div>
+<div class="toast" id="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
